@@ -73,25 +73,17 @@ def insert_phi_functions(
         while len(need_phi_blocks) > 0:
             bb = need_phi_blocks.popleft()
             for df in dom_tree.dom_frontiers.get(bb, set()):
-                phi_instrs = [
+                phi_instrs = enumerate(
                     instr
                     for instr in df.instructions
                     if isinstance(instr, ValueOperation)
                     and instr.op == phi
                     and all(arg == var_name for arg in instr.args)
-                ]
-                if len(phi_instrs) > 1:
-                    raise AssertionError
-
-                dive = False
-                if len(phi_instrs) == 1 and bb.label not in (
-                    labels := phi_instrs[0].labels
-                ):
-                    labels.append(bb.label)
-                    dive = True
-                elif len(phi_instrs) == 0:
-                    # remember to put 'em in the front later
-                    df.instructions.append(
+                )
+                phi_idx, phi_instr = next(
+                    phi_instrs,
+                    (
+                        -1,
                         ValueOperation(
                             {
                                 "op": phi,
@@ -100,7 +92,14 @@ def insert_phi_functions(
                                 "labels": [bb.label],
                             }
                         ),
-                    )
+                    ),
+                )
+                dive = False
+                if phi_idx >= 0 and bb.label not in (labels := phi_instr.labels):
+                    labels.append(bb.label)
+                    dive = True
+                elif phi_idx < 0:
+                    df.instructions.insert(0, phi_instr)
                     dive = True
                 if dive:
                     need_phi_blocks.append(df)
@@ -120,4 +119,3 @@ def reconstruct_instructions(cfg: CFG) -> List[Instruction]:
     """
     # TODO: Implement instruction reconstruction
     raise NotImplementedError
-
