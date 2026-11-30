@@ -1,3 +1,4 @@
+import sys
 from collections import defaultdict
 from typing import TypeGuard
 
@@ -14,14 +15,15 @@ from dominance import DominatorTree
 
 
 class PhiFunction(Instruction):
-    dest: str
-    args: list[str]
-    labels: list[str]
-
     def __init__(self, dest: str):
+        self.op = "phi"
+        self.args: list[str] = []
+        self.labels: list[str] = []
         self.dest = dest
-        self.args = []
-        self.labels = []
+
+
+def eprint(*args, **kwargs):
+    print(*args, file=sys.stderr, **kwargs)
 
 
 def is_phi(instr: Instruction, phi: str) -> TypeGuard[ValueOperation]:
@@ -102,9 +104,12 @@ def insert_phi_functions(
     from collections import deque
 
     for var_name in global_variables:
-        need_phi_blocks = deque(defined_in[var_name])
-        while len(need_phi_blocks) > 0:
-            bb = need_phi_blocks.popleft()
+        modified_globals_blocks = deque(defined_in[var_name])
+        # eprint(
+        #     f"var_name={var_name}, defined_in={defined_in[var_name]}, modified_globals_blocks={modified_globals_blocks}"
+        # )
+        while len(modified_globals_blocks) > 0:
+            bb = modified_globals_blocks.popleft()
             for df in dom_tree.dom_frontiers.get(bb, set()):
                 phi_instrs = enumerate(
                     instr
@@ -125,7 +130,7 @@ def insert_phi_functions(
                         else:
                             break
                     df.instructions.insert(phi_idx, phi_instr)
-                    need_phi_blocks.append(df)
+                    modified_globals_blocks.append(df)
 
 
 def rename_variables(cfg: CFG, raw_dom_tree: DominatorTree):
@@ -138,6 +143,7 @@ def rename_variables(cfg: CFG, raw_dom_tree: DominatorTree):
         if bb in raw_dom_tree.idom:
             idom = raw_dom_tree.idom[bb]
             dom_tree_graph[idom].append(bb)
+    eprint(f"tree: {dom_tree_graph}")
 
     for bb in cfg.blocks.values():
         for instr in bb.instructions:
@@ -181,6 +187,7 @@ def rename_variables(cfg: CFG, raw_dom_tree: DominatorTree):
         for s in bb.successors:
             for instr in s.instructions:
                 if isinstance(instr, PhiFunction):
+                    eprint(f"wutttt: {instr}")
                     instr.labels.append(bb.label)
                     assert instr.dest
                     assert isinstance(instr.dest, str)
@@ -242,9 +249,11 @@ def reconstruct_instructions(cfg: CFG, function: Function):
         from collections import deque
 
         queue = deque(cfg.blocks[label] for label in phi.labels)
+        visited = set()
         type: str | None = None
         while len(queue) > 0:
             bb = queue.popleft()
+            visited.add(bb)
             for instr in reversed(bb.instructions):
                 # TODO utilize/fill-in the phi along the way?
                 if (
@@ -253,7 +262,7 @@ def reconstruct_instructions(cfg: CFG, function: Function):
                 ):
                     type = instr.type
                     break
-            queue.extend(bb.predecessors)
+            queue.extend(fresh for fresh in bb.predecessors if not fresh in visited)
         if type is None:
             for arg in function.args:
                 if arg.get("name", None) == phi.dest:
@@ -267,7 +276,8 @@ def reconstruct_instructions(cfg: CFG, function: Function):
         for bb in cfg.blocks.values():
             for instr in bb.instructions:
                 if isinstance(instr, PhiFunction):
-                    yield Instruction(
+                    eprint("yielded phi")
+                    yield ValueOperation(
                         {
                             "op": "phi",
                             "dest": ssa_name(cast(Ssa, instr.dest)),

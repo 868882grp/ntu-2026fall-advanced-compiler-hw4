@@ -1,6 +1,11 @@
+import sys
 from typing import Dict, Set
 
 from cfg import CFG, BasicBlock
+
+
+def eprint(*args, **kwargs):
+    print(*args, file=sys.stderr, **kwargs)
 
 
 class DominatorTree:
@@ -35,6 +40,7 @@ class DominatorTree:
             blocks = iter(self.cfg.blocks.values())
             next(blocks)
             for bb in blocks:
+                eprint(f"{bb}, {bb.predecessors}")
                 inter_pred_dom = set.intersection(
                     *(self.dom[p] for p in bb.predecessors)
                 )
@@ -72,15 +78,45 @@ class DominatorTree:
         Computes the dominance frontiers for each basic block.
         Assumes both dominator and immediate dominator already calculated.
         """
+        import sys
+
+        def eprint(*args, **kwargs):
+            print(*args, file=sys.stderr, **kwargs)
+
         self.dom_frontiers.clear()
         for bb in self.cfg.blocks.values():
+            eprint(f"{bb.label}: dom = {self.dom[bb]}")
+            eprint(f"{bb.label}: idom = {self.idom.get(bb, None)}")
+
+        def bfs_check_if_cycle(bb: BasicBlock) -> bool:
+            """
+            strict dominance helper
+            damn this is expensive
+            """
+            from collections import deque
+
+            visited = set()
+            queue = deque(bb.predecessors)
+            while len(queue) > 0:
+                p = queue.popleft()
+                visited.add(p)
+                if p == bb:
+                    return True
+                queue.extend(fresh for fresh in p.predecessors if fresh not in visited)
+            return False
+
+        for bb in self.cfg.blocks.values():
             if len(bb.predecessors) > 1:
+                eprint(f"Maybe {bb.label} is df to some of {bb.predecessors}?")
                 for pred in bb.predecessors:
                     ptr = pred
                     # BB has multiple predecessor,
                     # meaning immediate dominator shall be well-defined
-                    while ptr != self.idom[bb]:
+                    while bb in self.idom and ptr != self.idom[bb]:
                         self.dom_frontiers[ptr] = self.dom_frontiers.get(ptr, set()) | {
                             bb
                         }
                         ptr = self.idom[ptr]
+                if bfs_check_if_cycle(bb):
+                    self.dom_frontiers.setdefault(bb, set()).add(bb)
+        eprint(f"dom_frontiers {self.dom_frontiers}")

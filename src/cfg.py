@@ -1,4 +1,5 @@
 from typing import Dict, List, Set
+from uuid import uuid4
 
 from bril import Const, EffectOperation, Function, Instruction, Label, ValueOperation
 
@@ -16,9 +17,34 @@ class BasicBlock:
 
 class CFG:
     def __init__(self, function: Function):
+        self.blocks: dict[str, BasicBlock]
+        self.known_labels: set[str] = set()
+        self.function: Function = function
+        self.entry_block: BasicBlock
+
+        def pseudo_entry(bb: BasicBlock) -> BasicBlock:
+            def new_label() -> str:
+                return f"pseudo_entry_{uuid4()}".replace("-", "_")
+
+            pseudo_entry_label: str
+            while True:
+                pseudo_entry_label = new_label()
+                if pseudo_entry_label not in self.known_labels:
+                    break
+
+            pseudo_entry = BasicBlock(pseudo_entry_label)
+            pseudo_entry.successors.add(bb)
+            bb.predecessors.add(pseudo_entry)
+            return pseudo_entry
+
         self.function = function
-        self.blocks: Dict[str, BasicBlock] = {}
-        self.entry_block: BasicBlock = self.construct_cfg()
+
+        # pseudo entry
+        self.entry_block: BasicBlock = pseudo_entry(self.construct_cfg())
+        self.entry_block.instructions.append(Label({"label": self.entry_block.label}))
+        blocks = self.blocks
+        self.blocks = {self.entry_block.label: self.entry_block}
+        self.blocks.update(blocks)
 
     def construct_cfg(self) -> BasicBlock:
         """
@@ -33,14 +59,14 @@ class CFG:
         # 3. Handle labels and control flow instructions.
 
         # sane check: labels shall be nonempty and unique
-        known_labels = set()
+        self.known_labels.clear()
         for instr in self.function.instrs:
             if isinstance(instr, Label):
                 if not instr.label:
                     raise ValueError(f"Rejecting none/empty label: {instr!r}")
-                if instr.label in known_labels:
+                if instr.label in self.known_labels:
                     raise ValueError(f"Duplicate label found: {instr!r}")
-                known_labels.add(instr.label)
+                self.known_labels.add(instr.label)
 
         while True:
             collision = False
