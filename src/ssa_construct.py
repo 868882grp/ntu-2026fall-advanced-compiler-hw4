@@ -195,7 +195,6 @@ def rename_variables(cfg: CFG, raw_dom_tree: DominatorTree):
         for s in bb.successors:
             for instr in s.instructions:
                 if isinstance(instr, PhiFunction):
-                    eprint(f"wutttt: {instr}")
                     instr.labels.append(bb.label)
                     assert instr.dest
                     assert isinstance(instr.dest, str)

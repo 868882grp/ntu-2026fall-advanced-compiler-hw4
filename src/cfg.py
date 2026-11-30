@@ -15,6 +15,10 @@ class BasicBlock:
         return f"BasicBlock({self.label})"
 
 
+def new_label(prefix: str) -> str:
+    return f"{prefix}_{uuid4()}".replace("-", "_")
+
+
 class CFG:
     def __init__(self, function: Function):
         self.blocks: dict[str, BasicBlock]
@@ -23,12 +27,10 @@ class CFG:
         self.entry_block: BasicBlock
 
         def pseudo_entry(bb: BasicBlock) -> BasicBlock:
-            def new_label() -> str:
-                return f"pseudo_entry_{uuid4()}".replace("-", "_")
 
             pseudo_entry_label: str
             while True:
-                pseudo_entry_label = new_label()
+                pseudo_entry_label = new_label("pseudo_entry")
                 if pseudo_entry_label not in self.known_labels:
                     break
 
@@ -68,17 +70,16 @@ class CFG:
                     raise ValueError(f"Duplicate label found: {instr!r}")
                 self.known_labels.add(instr.label)
 
-        while True:
-            collision = False
-            self.blocks = {}
-            for bb in form_blocks(self.function.instrs):
-                key = bb.label if bb.label else str(uuid.uuid4())
-                if key in self.blocks:
-                    collision = True
-                    break
-                self.blocks[key] = bb
-            if not collision:
-                break
+        self.blocks = {}
+        for bb in form_blocks(self.function.instrs):
+            label = bb.label
+            if not bb.label:
+                while not label or label in self.known_labels:
+                    label = new_label("auxiliary_label")
+                bb.label = label
+                bb.instructions.insert(0, Label({"label": label}))
+                self.known_labels.add(label)
+            self.blocks[label] = bb
 
         for bb in self.blocks.values():
             last_instr = bb.instructions[-1]
