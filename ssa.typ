@@ -145,3 +145,12 @@ I believe that's all: $phi$ is required only for global variable modifications, 
     - By immediate dominance of $nu$, either $pp = {x, dots, idom(nu), dots, y, nu}$ or $pp^prime = {idom(nu), dots, x, dots, y, nu}$
     - $pp = {x, dots, idom(nu), dots, y, nu} and x in dom(y)$, by lemma we have $x in dom(idom(nu))$, meaning $x in dom(nu)$, $bot$
     - $pp^prime = {idom(nu), dots, x, dots, y, nu} and x in dom(y)$, by uniqueness of $idom$, $x$ would be finite times of $idom$ iterations starting from $y$, meaning $nu$ is indeed put into dominance frontier of $x$ after some finite iterations in the algorithm
+
+== Implementation Details
+
+This homework asks only for SSA, in particular the #link("https://capra.cs.cornell.edu/bril/lang/ssa.html")[old-fashioned] way of `phi` Bril instruction: we cannot "push $phi$ upwards" for the judge `is_ssa.py` simply rejects it. Such implementation works, but whether or not to use `phi` is not explicitly mentioned, though.
+
+Again note that $phi$ is _not_ a real instruction: it reads the control flow, which most real world machines don't implement. In our case, though, `brili` does read control flow and handles `phi` - provided you label the inputs properly. In particular you probably need to label all the anonymous blocks if they were to define some "global" variables.
+
+A "pseudo entry" is inserted right at function beginning, of which predecessor is empty and successor is our original first entry block: the first basic block shall be deemed as having at least one predecessor, that is, the function arguments or the caller. In particular such check helps when deciding where to place $phi$: if any block were to jump to function entry, then it's a place of joining control flows!
+
