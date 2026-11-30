@@ -128,6 +128,16 @@ for all nodes n, in the cfg
             runner ← IDom(runner)
 ```
 
+== $phi$ Insertion
+
+So if a global (i.e. upper exposed usage) variable $g$ is defined in block $beta$, we should insert $phi$ at its _dominance frontiers_. But what classifies as dominance frontier anyway?
+
+There are two cases: either there is some _cycle_, i.e. sequence of vertices disjoint except exactly first and last, of basic blocks that contains $beta$, or $beta$ is not in any cycle. In the latter case the usual "dominance frontier is those out of dominance region" works just fine, so let's see what happens to the former case.
+
+Say $beta$ is in some _cycle_. This wrecks hazard! If $g$ were defined earlier, say function argument or some predecessor, then $beta$ is itself also a place that requires $phi$ for $g$ if it reads from $g$.
+
+I believe that's all: $phi$ is required only for global variable modifications, and for each such block like $beta$ either there's no cycle or there is cycle. And in those cycles, nodes are exactly one of $3$ possibilities: it's $beta$ itself, it's _strictly dominated_ by $beta$, or it's not dominated by $beta$. The latter two cases shall be clear. And we just argued the first probability needs $phi$.
+
 - Why stop at $idom(nu)$?
   - Here we're seeing if $nu$ is dominance frontier of any node. So those $dom(nu) without idom(nu)$ need not worry: dominance frontier is blocks _outside_ of your dominated nodes.
   - If $x in.not dom(nu)$...
