@@ -20,6 +20,7 @@ class PhiFunction(Instruction):
         self.args: list[str] = []
         self.labels: list[str] = []
         self.dest = dest
+        self.type: str
 
 
 def eprint(*args, **kwargs):
@@ -104,6 +105,11 @@ def insert_phi_functions(
     from collections import deque
 
     for var_name in global_variables:
+        if var_name not in defined_in:
+            # "global" is ackchyually "upper exposed usages"
+            # in particular function arguments are "global" without any definition within any of the BBs
+            continue
+
         modified_globals_blocks = deque(defined_in[var_name])
         # eprint(
         #     f"var_name={var_name}, defined_in={defined_in[var_name]}, modified_globals_blocks={modified_globals_blocks}"
@@ -176,7 +182,9 @@ def rename_variables(cfg: CFG, raw_dom_tree: DominatorTree):
     def rename(bb: BasicBlock):
         for instr in bb.instructions:
             if isinstance(instr, PhiFunction):
+                eprint(f"phi {instr.dest}")
                 instr.dest = new_name(instr.dest)
+                eprint(f"phi {instr.dest}")
         for instr in bb.instructions:
             if isinstance(instr, (EffectOperation, ValueOperation)):
                 instr.args = [Ssa(arg, stacks[arg][-1]) for arg in instr.args]
@@ -208,6 +216,7 @@ def reconstruct_instructions(cfg: CFG, function: Function):
     Reconstructs the instruction list from the CFG after SSA transformation.
     """
     import string
+    import typing
     from typing import cast
 
     def find_ssa_tok():
@@ -248,31 +257,44 @@ def reconstruct_instructions(cfg: CFG, function: Function):
         """
         from collections import deque
 
-        queue = deque(cfg.blocks[label] for label in phi.labels)
-        visited = set()
-        type: str | None = None
-        while len(queue) > 0:
-            bb = queue.popleft()
-            visited.add(bb)
-            for instr in reversed(bb.instructions):
-                # TODO utilize/fill-in the phi along the way?
-                if (
-                    isinstance(instr, (ValueOperation, Const))
-                    and instr.dest == phi.dest
-                ):
-                    type = instr.type
-                    break
-            queue.extend(fresh for fresh in bb.predecessors if not fresh in visited)
-        if type is None:
+        eprint(f"typing {phi.dest}")
+        eprint(f"candidates {phi.labels}")
+        ty: str | None = None
+
+        def typing_via_blocks() -> None | str:
+            queue = deque(cfg.blocks[label] for label in phi.labels)
+            visited = set()
+            ty: str | None = None
+            while len(queue) > 0:
+                bb = queue.popleft()
+                visited.add(bb)
+                for instr in reversed(bb.instructions):
+                    # TODO utilize/fill-in the phi along the way?
+                    eprint(f"typing {phi.dest} in bb {bb.label}, instr {instr}")
+                    if (
+                        isinstance(instr, (ValueOperation, Const))
+                        and instr.dest == phi.dest
+                    ):
+                        ty = instr.type
+                        eprint(f"{phi.dest} has type {ty}")
+                        return instr.type
+                queue.extend(fresh for fresh in bb.predecessors if not fresh in visited)
+
+        ty = typing_via_blocks()
+        if ty is None:
             for arg in function.args:
                 if arg.get("name", None) == phi.dest:
-                    type = arg["type"]
+                    ty = arg["type"]
                     break
 
-        assert type
-        return type
+        assert ty
+        return ty
 
-    def to_bril():
+    def to_bril() -> typing.Generator[Instruction, None, None]:
+        for bb in cfg.blocks.values():
+            for instr in bb.instructions:
+                if isinstance(instr, PhiFunction):
+                    instr.type = bfs_find_type(instr, cfg)
         for bb in cfg.blocks.values():
             for instr in bb.instructions:
                 if isinstance(instr, PhiFunction):
@@ -281,7 +303,7 @@ def reconstruct_instructions(cfg: CFG, function: Function):
                         {
                             "op": "phi",
                             "dest": ssa_name(cast(Ssa, instr.dest)),
-                            "type": bfs_find_type(instr, cfg),
+                            "type": instr.type,
                             "args": [ssa_name(cast(Ssa, arg)) for arg in instr.args],
                             "labels": instr.labels,
                         }
